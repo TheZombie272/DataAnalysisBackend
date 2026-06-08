@@ -21,7 +21,7 @@ class HTTPMCPServerClient(MCPServerClient):
         release_path: str = "/release",
         timeout_seconds: int = 30,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
+        self._base_url = base_url
         self._api_key = api_key.strip() if api_key else None
         self._instantiate_path = instantiate_path
         self._schema_path = schema_path
@@ -30,6 +30,7 @@ class HTTPMCPServerClient(MCPServerClient):
         self._timeout_seconds = timeout_seconds
 
     def instantiate_database(self, database_id: str) -> DatabaseHandle:
+        print(f"HTTPMCPServerClient: Instantiating database with database_id='{database_id}' at base_url='{self._base_url}'")
         try:
             payload = self._request("POST", self._instantiate_path, {"database_id": database_id})
         except RuntimeError as exc:

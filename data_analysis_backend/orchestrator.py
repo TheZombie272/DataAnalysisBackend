@@ -90,15 +90,23 @@ class DatabaseOrchestrator:
         try:
             schema_metadata = self._schema_cache.get(request.database_id)
             if schema_metadata is None:
+                print(f"Orchestrator: Cache miss for database_id='{request.database_id}'")
                 self._audit_logger.log_schema_miss(request.database_id)
                 emit("Leyendo esquema desde MCP")
+                print(database_handle)
+                print("--------------------------------------------------------------")
                 schema_metadata = self._schema_inspector.load_schema(database_handle)
+                print(schema_metadata)
+                print("--------------------------------------------------------------")
+                print(type(self._mcp_client))
                 self._schema_cache.put(request.database_id, schema_metadata)
             else:
+                print(f"Orchestrator: Cache hit for database_id='{request.database_id}'")
                 self._audit_logger.log_schema_hit(request.database_id)
                 emit("Usando esquema en caché")
 
             emit("Generando consulta SQL")
+            print(f"Orchestrator: Building SQL for prompt='{request.prompt}' with schema database_id='{schema_metadata.database_id}'")
             sql = self._query_planner.build_sql(request.prompt, schema_metadata)
             emit("Validando consulta SQL")
             validation = self._query_validator.validate(sql, schema_metadata, request.allow_write)

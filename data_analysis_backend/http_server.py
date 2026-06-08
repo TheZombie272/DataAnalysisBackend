@@ -11,7 +11,7 @@ from uuid import uuid4
 from .contracts import AgentRequest, ColumnMetadata, RelationMetadata, SchemaMetadata, TableMetadata
 from .auth import ApiKeyAuthenticator, AuthError
 from .default_components import ConsoleAuditLogger, DefaultResultFormatter, StaticQueryPlanner
-from .mcp_client import InMemoryDatabaseSpec, LocalMCPServerClient
+from .mcp_client import InMemoryDatabaseSpec, LocalMCPServerClient, MCPServerClient
 from .http_mcp_client import HTTPMCPServerClient
 from .mcp_schema_inspector import MCPBackedSchemaInspector
 from .orchestrator import DatabaseOrchestrator
@@ -234,6 +234,7 @@ def build_demo_orchestrator(settings: AppSettings | None = None, query_planner: 
 
 def build_runtime_orchestrator(settings: AppSettings | None = None, query_planner: QueryPlanner | None = None) -> DatabaseOrchestrator:
     resolved_settings = settings or AppSettings.from_env()
+    print(f"Building runtime orchestrator with settings: {resolved_settings}")
     planner = query_planner or OllamaQueryPlanner(resolved_settings, fallback_planner=HeuristicQueryPlanner())
     if resolved_settings.mcp_server_url:
         mcp_client = HTTPMCPServerClient(
@@ -255,10 +256,12 @@ def build_runtime_orchestrator(settings: AppSettings | None = None, query_planne
                 {"id": "2", "name": "Linus", "email": "linus@example.com"},
             ],
         )
-        mcp_client = LocalMCPServerClient(
-            databases={database_id: default_spec},
-            default_database_spec=default_spec,
-            allow_implicit_databases=True,
+        mcp_client = HTTPMCPServerClient(
+            base_url=resolved_settings.mcp_server_url,
+            instantiate_path=resolved_settings.mcp_instantiate_path,
+            schema_path=resolved_settings.mcp_schema_path,
+            query_path=resolved_settings.mcp_query_path,
+            release_path=resolved_settings.mcp_release_path,
         )
         schema_inspector = MCPBackedSchemaInspector(mcp_client)
 

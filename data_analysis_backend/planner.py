@@ -21,6 +21,7 @@ class QueryPlanner(ABC):
 
 class HeuristicQueryPlanner(QueryPlanner):
     def build_sql(self, prompt: str, schema_metadata: SchemaMetadata) -> str:
+        print(f"HeuristicQueryPlanner: Building SQL for prompt='{prompt}' with schema database_id='{schema_metadata.database_id}'")
         prompt_text = prompt.strip().lower()
         table = self._select_table(prompt_text, schema_metadata)
         columns = self._select_columns(prompt_text, table)
@@ -77,6 +78,7 @@ class OllamaQueryPlanner(QueryPlanner):
         self._fallback_planner = fallback_planner or HeuristicQueryPlanner()
 
     def build_sql(self, prompt: str, schema_metadata: SchemaMetadata) -> str:
+        print(f"OllamaQueryPlanner: Building SQL for prompt='{prompt}' with schema database_id='{schema_metadata.database_id}'")
         if not self._settings.ollama_base_url:
             return self._fallback_planner.build_sql(prompt, schema_metadata)
 
