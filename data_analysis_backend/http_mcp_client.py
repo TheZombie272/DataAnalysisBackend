@@ -30,27 +30,55 @@ class HTTPMCPServerClient(MCPServerClient):
         self._timeout_seconds = timeout_seconds
 
     def instantiate_database(self, database_id: str) -> DatabaseHandle:
-        payload = self._request("POST", self._instantiate_path, {"database_id": database_id})
+        try:
+            payload = self._request("POST", self._instantiate_path, {"database_id": database_id})
+        except RuntimeError as exc:
+            if not self._is_422(exc):
+                raise
+            payload = self._request("POST", self._instantiate_path, {"dataset_id": database_id})
         return self._handle_from_payload(payload, database_id)
 
     def fetch_schema(self, database_handle: DatabaseHandle) -> SchemaMetadata:
-        payload = self._request("POST", self._schema_path, {"database_handle": asdict(database_handle)})
+        try:
+            payload = self._request("POST", self._schema_path, {"database_handle": asdict(database_handle)})
+        except RuntimeError as exc:
+            if not self._is_422(exc):
+                raise
+            payload = self._request("POST", self._schema_path, {"handle_id": database_handle.handle_id})
         return self._schema_from_payload(payload, database_handle.database_id)
 
     def send_query(self, database_handle: DatabaseHandle, sql: str) -> list[dict[str, object]]:
-        payload = self._request(
-            "POST",
-            self._query_path,
-            {"database_handle": asdict(database_handle), "sql": sql},
-        )
+        try:
+            payload = self._request(
+                "POST",
+                self._query_path,
+                {"database_handle": asdict(database_handle), "sql": sql},
+            )
+        except RuntimeError as exc:
+            if not self._is_422(exc):
+                raise
+            payload = self._request(
+                "POST",
+                self._query_path,
+                {"handle_id": database_handle.handle_id, "sql": sql},
+            )
+        if isinstance(payload.get("error"), str):
+            message = str(payload.get("message") or payload["error"])
+            raise RuntimeError(f"MCP query failed: {message}")
         rows = payload.get("rows")
-        return rows if isinstance(rows, list) else []
+        if isinstance(rows, list):
+            return rows
+        result = payload.get("result")
+        return result if isinstance(result, list) else []
 
     def release_database(self, database_handle: DatabaseHandle) -> None:
         try:
             self._request("POST", self._release_path, {"database_handle": asdict(database_handle)})
         except Exception:
-            return
+            try:
+                self._request("POST", self._release_path, {"handle_id": database_handle.handle_id})
+            except Exception:
+                return
 
     def _request(self, method: str, path: str, payload: dict[str, object]) -> dict[str, object]:
         data = json.dumps(payload, default=self._json_default).encode("utf-8")
@@ -139,3 +167,6 @@ class HTTPMCPServerClient(MCPServerClient):
         if isinstance(value, datetime):
             return value.isoformat()
         return str(value)
+
+    def _is_422(self, exc: RuntimeError) -> bool:
+        return "422" in str(exc)
