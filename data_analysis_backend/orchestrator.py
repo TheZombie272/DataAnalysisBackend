@@ -92,7 +92,8 @@ class DatabaseOrchestrator:
 
             self._audit_logger.log_query(sql)
             rows = self._mcp_client.send_query(database_handle, sql)
-            result = QueryResult(rows=rows, row_count=len(rows), truncated=len(rows) > request.max_rows)
+            max_rows = request.max_rows if isinstance(request.max_rows, int) else 100
+            result = QueryResult(rows=rows, row_count=len(rows), truncated=len(rows) > max_rows)
             formatted_result = self._result_formatter.format(result)
             self._audit_logger.log_result({"row_count": result.row_count, "truncated": result.truncated})
             return OrchestrationResult(

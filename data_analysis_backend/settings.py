@@ -43,22 +43,23 @@ class AppSettings:
 
     @classmethod
     def from_env(cls) -> "AppSettings":
+        defaults = cls()
         return cls(
-            llm_provider=os.getenv("LLM_PROVIDER", cls.llm_provider),
+            llm_provider=os.getenv("LLM_PROVIDER", defaults.llm_provider),
             llm_api_key=os.getenv("LLM_API_KEY"),
             llm_base_url=os.getenv("LLM_BASE_URL", "http://localhost:11434"),
-            llm_model=os.getenv("LLM_MODEL", cls.llm_model),
-            ollama_base_url=os.getenv("OLLAMA_BASE_URL", cls.ollama_base_url),
-            ollama_model=os.getenv("OLLAMA_MODEL", cls.ollama_model),
-            ollama_timeout_seconds=_get_int("OLLAMA_TIMEOUT_SECONDS", cls.ollama_timeout_seconds),
-            ollama_allow_fallback=_get_bool("OLLAMA_ALLOW_FALLBACK", cls.ollama_allow_fallback),
-            mcp_transport=os.getenv("MCP_TRANSPORT", cls.mcp_transport),
+            llm_model=os.getenv("LLM_MODEL", defaults.llm_model),
+            ollama_base_url=os.getenv("OLLAMA_BASE_URL", defaults.ollama_base_url),
+            ollama_model=os.getenv("OLLAMA_MODEL", defaults.ollama_model),
+            ollama_timeout_seconds=_get_int("OLLAMA_TIMEOUT_SECONDS", defaults.ollama_timeout_seconds),
+            ollama_allow_fallback=_get_bool("OLLAMA_ALLOW_FALLBACK", defaults.ollama_allow_fallback),
+            mcp_transport=os.getenv("MCP_TRANSPORT", defaults.mcp_transport),
             mcp_server_url=os.getenv("MCP_SERVER_URL"),
             mcp_api_key=os.getenv("MCP_API_KEY"),
-            schema_cache_ttl_seconds=_get_int("SCHEMA_CACHE_TTL_SECONDS", cls.schema_cache_ttl_seconds),
-            default_max_rows=_get_int("DEFAULT_MAX_ROWS", cls.default_max_rows),
-            allow_write_default=_get_bool("ALLOW_WRITE_DEFAULT", cls.allow_write_default),
-            http_host=os.getenv("HTTP_HOST", cls.http_host),
-            http_port=_get_int("HTTP_PORT", cls.http_port),
-            demo_database_id=os.getenv("DEMO_DATABASE_ID", cls.demo_database_id),
+            schema_cache_ttl_seconds=_get_int("SCHEMA_CACHE_TTL_SECONDS", defaults.schema_cache_ttl_seconds),
+            default_max_rows=_get_int("DEFAULT_MAX_ROWS", defaults.default_max_rows),
+            allow_write_default=_get_bool("ALLOW_WRITE_DEFAULT", defaults.allow_write_default),
+            http_host=os.getenv("HTTP_HOST", defaults.http_host),
+            http_port=_get_int("HTTP_PORT", defaults.http_port),
+            demo_database_id=os.getenv("DEMO_DATABASE_ID", defaults.demo_database_id),
         )

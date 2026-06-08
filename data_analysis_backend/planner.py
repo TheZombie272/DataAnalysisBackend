@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date, datetime, time
 from abc import ABC, abstractmethod
 from dataclasses import asdict
 from typing import Any
@@ -99,7 +100,7 @@ class OllamaQueryPlanner(QueryPlanner):
                     "You are a SQL generator. Return only one SQL statement, without markdown or explanation. "
                     f"Dialect: {schema_metadata.dialect}.\n"
                     f"User request: {prompt}\n"
-                    f"Schema: {json.dumps(schema, ensure_ascii=False)}"
+                    f"Schema: {json.dumps(schema, ensure_ascii=False, default=self._json_default)}"
                 ),
                 "stream": False,
             }
@@ -125,3 +126,8 @@ class OllamaQueryPlanner(QueryPlanner):
         if not first_line.lower().startswith(("select", "with")):
             return ""
         return f"{cleaned};"
+
+    def _json_default(self, value: object) -> object:
+        if isinstance(value, (datetime, date, time)):
+            return value.isoformat()
+        return str(value)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -105,12 +105,17 @@ class AgentRequestHandler(BaseHTTPRequestHandler):
         )
 
     def _send_json(self, payload: dict[str, Any], status: HTTPStatus) -> None:
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        body = json.dumps(payload, ensure_ascii=False, default=self._json_default).encode("utf-8")
         self.send_response(status.value)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _json_default(self, value: object) -> object:
+        if isinstance(value, (datetime, date, time)):
+            return value.isoformat()
+        return str(value)
 
 
 def build_demo_schema(database_id: str, ttl_seconds: int) -> SchemaMetadata:

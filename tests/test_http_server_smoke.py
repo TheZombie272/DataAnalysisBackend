@@ -14,7 +14,7 @@ def _start_server() -> tuple[AgentHTTPServer, str]:
     settings = AppSettings.from_env()
     settings.http_port = 0
     orchestrator = build_demo_orchestrator(settings, query_planner=HeuristicQueryPlanner())
-    server = AgentHTTPServer((settings.http_host, 0), AgentRequestHandler, orchestrator, settings)
+    server = AgentHTTPServer(("127.0.0.1", 0), AgentRequestHandler, orchestrator, settings)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     time.sleep(0.1)
