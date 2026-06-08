@@ -41,7 +41,9 @@ Estas variables ya están preparadas para cuando conectes un API real o un MCP r
 - `ALLOW_WRITE_DEFAULT`: activa o desactiva escritura por defecto.
 - `HTTP_HOST`: host donde escucha el servidor HTTP.
 - `HTTP_PORT`: puerto del servidor HTTP.
+- `HTTP_API_KEY`: si se define, exige `Authorization: Bearer ...` o `X-API-Key`.
 - `DEMO_DATABASE_ID`: id de base de datos semilla para el modo de pruebas.
+- `MCP_INSTANTIATE_PATH`, `MCP_SCHEMA_PATH`, `MCP_QUERY_PATH`, `MCP_RELEASE_PATH`: rutas HTTP del MCP.
 
 ## Cómo funciona MCP en este diseño
 El agente no se conecta directamente a la base. Primero llama al MCP para instanciar una base temporal usando `database_id`. El MCP devuelve un `DatabaseHandle` y luego el mismo canal sirve para pedir el esquema, ejecutar la consulta y liberar la instancia. Eso te permite desacoplar el agente de la infraestructura real y cambiar el backend sin tocar la lógica de negocio.
@@ -59,6 +61,23 @@ Endpoints:
 - `GET /health`
 - `POST /query`
 
+Streaming opcional:
+
+```json
+{
+	"request_id": "req-1",
+	"user_id": "user-1",
+	"prompt": "show customers",
+	"database_id": "demo-db",
+	"stream": true
+}
+```
+
+Cuando `stream` es `true`, el servidor responde con eventos SSE:
+- `progress`: mensajes cortos de avance
+- `final`: el resultado completo
+- `done`: cierre del stream
+
 Ejemplo de request:
 
 ```json
@@ -70,7 +89,7 @@ Ejemplo de request:
 }
 ```
 
-El modo local usa un MCP en memoria para pruebas. Si `LLM_BASE_URL` apunta a Ollama y el modelo está disponible, el planner intentará usarlo; si falla, cae al planner heurístico para que el servidor siga respondiendo.
+El modo local usa un MCP en memoria para pruebas. Si `MCP_SERVER_URL` está definido, el servidor usa el cliente MCP HTTP configurable; si no, cae al modo in-memory. Si `LLM_BASE_URL` apunta a Ollama y el modelo está disponible, el planner intentará usarlo; si falla, cae al planner heurístico para que el servidor siga respondiendo.
 
 ## Siguiente implementación recomendada
 - Sustituir el cliente MCP in-memory por uno real contra tu servidor.

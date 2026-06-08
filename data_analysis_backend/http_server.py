@@ -9,8 +9,10 @@ from typing import Any
 from uuid import uuid4
 
 from .contracts import AgentRequest, ColumnMetadata, RelationMetadata, SchemaMetadata, TableMetadata
+from .auth import ApiKeyAuthenticator, AuthError
 from .default_components import ConsoleAuditLogger, DefaultResultFormatter, StaticQueryPlanner
 from .mcp_client import InMemoryDatabaseSpec, LocalMCPServerClient
+from .http_mcp_client import HTTPMCPServerClient
 from .mcp_schema_inspector import MCPBackedSchemaInspector
 from .orchestrator import DatabaseOrchestrator
 from .planner import HeuristicQueryPlanner, OllamaQueryPlanner, QueryPlanner
@@ -24,6 +26,7 @@ class AgentHTTPServer(ThreadingHTTPServer):
         super().__init__(server_address, handler_cls)
         self.orchestrator = orchestrator
         self.settings = settings
+        self.authenticator = ApiKeyAuthenticator(settings.http_api_key)
 
 
 class AgentRequestHandler(BaseHTTPRequestHandler):
@@ -41,8 +44,15 @@ class AgentRequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
+            authenticator = self.server.authenticator  # type: ignore[attr-defined]
+            auth_context = authenticator.authenticate({k: v for k, v in self.headers.items()})
             payload = self._read_json()
             request = self._build_request(payload)
+            request.user_id = auth_context.principal_id
+            if bool(payload.get("stream")):
+                self._stream_query(request)
+                return
+
             result = self.server.orchestrator.execute(request)  # type: ignore[attr-defined]
             self._send_json(
                 {
@@ -57,14 +67,51 @@ class AgentRequestHandler(BaseHTTPRequestHandler):
                         },
                         "result": asdict(result.result) if result.result is not None else None,
                         "formatted_result": result.formatted_result,
+                        "progress": result.progress,
                     },
                 },
                 HTTPStatus.OK,
             )
+        except AuthError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.UNAUTHORIZED)
         except (KeyError, TypeError, ValueError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
         except Exception as exc:  # pragma: no cover - server boundary
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def _stream_query(self, request: AgentRequest) -> None:
+        self.send_response(HTTPStatus.OK.value)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+        def emit(message: str) -> None:
+            self._write_sse_event("progress", {"message": message})
+
+        self._write_sse_event("progress", {"message": "Solicitud recibida"})
+        result = self.server.orchestrator.execute(request, progress_callback=emit)  # type: ignore[attr-defined]
+        self._write_sse_event(
+            "final",
+            {
+                "ok": result.validation.is_valid,
+                "data": {
+                    "request_id": result.request_id,
+                    "database_id": result.database_id,
+                    "sql": result.sql,
+                    "validation": {
+                        "is_valid": result.validation.is_valid,
+                        "reasons": result.validation.reasons,
+                    },
+                    "result": asdict(result.result) if result.result is not None else None,
+                    "formatted_result": result.formatted_result,
+                    "progress": result.progress,
+                },
+            },
+        )
+        self.wfile.write(b"event: done\ndata: {}\n\n")
+        self.wfile.flush()
+        self.close_connection = True
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A003
         return
@@ -111,6 +158,12 @@ class AgentRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _write_sse_event(self, event: str, payload: dict[str, Any]) -> None:
+        data = json.dumps(payload, ensure_ascii=False, default=self._json_default)
+        self.wfile.write(f"event: {event}\n".encode("utf-8"))
+        self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+        self.wfile.flush()
 
     def _json_default(self, value: object) -> object:
         if isinstance(value, (datetime, date, time)):
@@ -179,10 +232,53 @@ def build_demo_orchestrator(settings: AppSettings | None = None, query_planner: 
     )
 
 
+def build_runtime_orchestrator(settings: AppSettings | None = None, query_planner: QueryPlanner | None = None) -> DatabaseOrchestrator:
+    resolved_settings = settings or AppSettings.from_env()
+    planner = query_planner or OllamaQueryPlanner(resolved_settings, fallback_planner=HeuristicQueryPlanner())
+    if resolved_settings.mcp_server_url:
+        mcp_client = HTTPMCPServerClient(
+            base_url=resolved_settings.mcp_server_url,
+            api_key=resolved_settings.mcp_api_key,
+            instantiate_path=resolved_settings.mcp_instantiate_path,
+            schema_path=resolved_settings.mcp_schema_path,
+            query_path=resolved_settings.mcp_query_path,
+            release_path=resolved_settings.mcp_release_path,
+        )
+        schema_inspector = MCPBackedSchemaInspector(mcp_client)
+    else:
+        database_id = resolved_settings.demo_database_id
+        schema_metadata = build_demo_schema(database_id, resolved_settings.schema_cache_ttl_seconds)
+        default_spec = InMemoryDatabaseSpec(
+            schema_metadata=schema_metadata,
+            query_rows=[
+                {"id": "1", "name": "Ada", "email": "ada@example.com"},
+                {"id": "2", "name": "Linus", "email": "linus@example.com"},
+            ],
+        )
+        mcp_client = LocalMCPServerClient(
+            databases={database_id: default_spec},
+            default_database_spec=default_spec,
+            allow_implicit_databases=True,
+        )
+        schema_inspector = MCPBackedSchemaInspector(mcp_client)
+
+    return DatabaseOrchestrator(
+        mcp_client=mcp_client,
+        schema_cache=SchemaCache(),
+        schema_inspector=schema_inspector,
+        query_planner=planner,
+        query_validator=QueryValidator(),
+        result_formatter=DefaultResultFormatter(),
+        audit_logger=ConsoleAuditLogger(),
+    )
+
+
 def create_server(settings: AppSettings | None = None, query_planner: QueryPlanner | None = None) -> AgentHTTPServer:
     resolved_settings = settings or AppSettings.from_env()
-    orchestrator = build_demo_orchestrator(resolved_settings, query_planner=query_planner)
-    return AgentHTTPServer((resolved_settings.http_host, resolved_settings.http_port), AgentRequestHandler, orchestrator, resolved_settings)
+    orchestrator = build_runtime_orchestrator(resolved_settings, query_planner=query_planner)
+    server = AgentHTTPServer((resolved_settings.http_host, resolved_settings.http_port), AgentRequestHandler, orchestrator, resolved_settings)
+    server.authenticator = ApiKeyAuthenticator(resolved_settings.http_api_key)  # type: ignore[attr-defined]
+    return server
 
 
 def run_http_server(settings: AppSettings | None = None) -> None:

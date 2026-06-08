@@ -20,6 +20,9 @@ class ConsoleAuditLogger:
     def log_request(self, request: AgentRequest) -> None:
         print(f"request={request.request_id} database={request.database_id}")
 
+    def log_progress(self, message: str) -> None:
+        print(f"progress={message}")
+
     def log_schema_hit(self, database_id: str) -> None:
         print(f"schema_hit database={database_id}")
 
